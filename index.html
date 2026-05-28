@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#1a1a2e" />
+  <title>Traductor Burbuja</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #1a1a2e;
+      min-height: 100vh;
+      min-height: 100dvh; /* altura dinámica en móvil */
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      /* evita scroll del body cuando el teclado aparece */
+      overflow: hidden;
+      position: fixed;
+      width: 100%;
+    }
+
+    /* ── Pantalla inicio ── */
+    #inicio { text-align: center; color: #a0a3c4; padding: 24px; }
+    #inicio h1 { font-size: 26px; color: #e0e0f0; margin-bottom: 12px; }
+    #inicio p  { font-size: 15px; margin-bottom: 32px; line-height: 1.7; }
+    #activar-btn {
+      background: #5865f2; color: white; border: none;
+      padding: 18px 40px; border-radius: 50px; font-size: 19px;
+      cursor: pointer; box-shadow: 0 4px 20px rgba(88,101,242,0.5);
+      transition: transform .2s;
+      /* área táctil mínima recomendada */
+      min-height: 56px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #activar-btn:active { transform: scale(0.96); }
+
+    /* ══ CHAT HEAD ══ */
+    #chat-head {
+      display: none;
+      position: fixed;
+      width: 64px; height: 64px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #5865f2, #7289da);
+      box-shadow: 0 4px 18px rgba(88,101,242,0.65);
+      cursor: pointer;
+      z-index: 9998;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      user-select: none; -webkit-user-select: none;
+      touch-action: none;
+      bottom: 24px; right: 20px;
+      bottom: calc(24px + env(safe-area-inset-bottom));
+      right: calc(20px + env(safe-area-inset-right));
+      transition: background .3s, box-shadow .3s, transform .3s, right .35s cubic-bezier(.4,0,.2,1), opacity .3s;
+      -webkit-tap-highlight-color: transparent;
+      overflow: hidden;
+    }
+    /* Logo dentro de la burbuja */
+    #chat-head img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+      pointer-events: none;
+    }
+    /* Overlay del logo cuando está en modo lupa */
+    #chat-head.lupa-mode img { display: none; }
+    #chat-head .lupa-icon { display: none; font-size: 30px; }
+    #chat-head.lupa-mode .lupa-icon { display: block; }
+
+    /* Estado normal: anillo pulsante */
+    #chat-head.pulse::after {
+      content: '';
+      position: absolute; inset: -7px;
+      border-radius: 50%;
+      border: 3px solid rgba(88,101,242,0.45);
+      animation: ring 2s ease-out infinite;
+    }
+    @keyframes ring {
+      0%   { transform: scale(1);   opacity: .8; }
+      100% { transform: scale(1.55); opacity: 0; }
+    }
+
+    /* Estado lupa */
+    #chat-head.lupa-mode {
+      background: linear-gradient(135deg, #3ba55d, #57f287);
+      box-shadow: 0 4px 24px rgba(87,242,135,0.6);
+      transform: scale(1.15);
+    }
+    #chat-head.lupa-mode::after { display: none; }
+
+    /* ── Barra de idioma ── */
+    .lang-bar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 14px; background: #1e1f35;
+      border-bottom: 1px solid #3d3f5a; flex-shrink: 0;
+    }
+    .lang-label { color: #6b6e8a; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    #lang-select {
+      flex: 1; background: #2b2d42; border: 1px solid #3d3f5a;
+      border-radius: 8px; color: #e0e0f0; font-size: 12px;
+      padding: 5px 8px; outline: none; cursor: pointer;
+      -webkit-appearance: none; appearance: none;
+    }
+
+    /* ── Estado escondido (pestaña) ── */
+    #chat-head.hidden-tab {
+      /* Se desliza al borde derecho dejando solo 18px visibles */
+      right: -46px !important;
+      border-radius: 50% 0 0 50% !important;
+      opacity: 1;
+      transform: none !important;
+      box-shadow: -3px 0 12px rgba(0,0,0,0.5);
+    }
+    #chat-head.hidden-tab::after { display: none; }
+    /* Flecha indicadora visible en el borde */
+    #chat-head.hidden-tab::before {
+      content: '◀';
+      position: absolute;
+      left: 3px;
+      font-size: 13px;
+      color: white;
+      z-index: 2;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+    }
+    #chat-head.hidden-tab img {
+      opacity: 0.3;
+    }
+
+    /* ══ PANEL EXPANDIDO ══ */
+    #burbuja {
+      display: none;
+      position: fixed;
+      /* en móvil ocupa casi toda la pantalla */
+      bottom: calc(98px + env(safe-area-inset-bottom));
+      right: calc(16px + env(safe-area-inset-right));
+      /* ancho adaptativo: 92vw en móvil, máx 360px en tablet/desktop */
+      width: min(92vw, 360px);
+      max-height: calc(100dvh - 130px);
+      background: #2b2d42;
+      border-radius: 20px;
+      box-shadow: 0 8px 32px rgba(0,0,0,.55);
+      border: 1px solid #3d3f5a;
+      z-index: 9999;
+      flex-direction: column;
+      overflow: hidden;
+      transform-origin: bottom right;
+    }
+    #burbuja.visible {
+      display: flex;
+      animation: popIn .28s cubic-bezier(.34,1.56,.64,1) forwards;
+    }
+    #burbuja.closing {
+      display: flex;
+      animation: popOut .2s ease-in forwards;
+    }
+    @keyframes popIn {
+      from { opacity:0; transform: scale(0.4) translateY(30px); }
+      to   { opacity:1; transform: scale(1)   translateY(0); }
+    }
+    @keyframes popOut {
+      from { opacity:1; transform: scale(1)   translateY(0); }
+      to   { opacity:0; transform: scale(0.4) translateY(30px); }
+    }
+
+    /* ── Header ── */
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 16px; background: #23253a;
+      border-bottom: 1px solid #3d3f5a;
+      user-select: none; -webkit-user-select: none;
+      flex-shrink: 0;
+    }
+    .header-left { display: flex; align-items: center; gap: 8px; }
+    .header-title { color: #c0c3e0; font-size: 14px; font-weight: 700; letter-spacing: .4px; }
+    .header-hint  { color: #6b6e8a; font-size: 11px; }
+    .header-btns button {
+      background: none; border: none; color: #a0a3c4;
+      font-size: 22px; cursor: pointer; padding: 6px 10px;
+      border-radius: 8px; transition: background .2s; line-height: 1;
+      min-width: 44px; min-height: 44px; /* área táctil mínima */
+      display: flex; align-items: center; justify-content: center;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .header-btns button:active { background: #3d3f5a; }
+
+    /* ── Tabs ── */
+    .tabs { display: flex; background: #23253a; border-bottom: 1px solid #3d3f5a; flex-shrink: 0; }
+    .tab {
+      flex: 1; padding: 12px; text-align: center;
+      font-size: 13px; font-weight: 600; color: #6b6e8a;
+      cursor: pointer; border-bottom: 2px solid transparent;
+      transition: color .2s, border-color .2s;
+      min-height: 44px; display: flex; align-items: center; justify-content: center;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tab.active { color: #5865f2; border-bottom-color: #5865f2; }
+
+    .panel { display: none; flex-direction: column; flex: 1; overflow: hidden; }
+    .panel.active { display: flex; }
+
+    /* ══ PANEL CHAT ══ */
+    #chat-messages {
+      flex: 1; overflow-y: auto; padding: 12px;
+      display: flex; flex-direction: column; gap: 8px;
+      /* scroll suave en iOS */
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    #chat-messages::-webkit-scrollbar { width: 4px; }
+    #chat-messages::-webkit-scrollbar-thumb { background: #3d3f5a; border-radius: 4px; }
+
+    .msg {
+      max-width: 88%; padding: 10px 14px; border-radius: 16px;
+      font-size: 14px; line-height: 1.5;
+    }
+    .msg.recibido {
+      background: #3d3f5a; color: #e0e0f0;
+      align-self: flex-start; border-bottom-left-radius: 4px;
+    }
+    .msg.enviado {
+      background: #5865f2; color: white;
+      align-self: flex-end; border-bottom-right-radius: 4px;
+    }
+    .msg-label { font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+    .msg.recibido .msg-label { color: #7effa0; }
+    .msg.enviado  .msg-label { color: #c0c8ff; }
+    .msg-copy {
+      display: block; margin-top: 8px; font-size: 13px;
+      background: rgba(255,255,255,0.15); border: none; color: inherit;
+      border-radius: 8px; padding: 8px; cursor: pointer; width: 100%;
+      text-align: center; transition: background .2s;
+      min-height: 36px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .msg-copy:active { background: rgba(255,255,255,0.28); }
+
+    .chat-empty {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      color: #4a4d6a; font-size: 13px; gap: 8px;
+      padding: 20px; text-align: center;
+    }
+    .chat-empty .icon { font-size: 36px; }
+
+    .chat-input-area {
+      padding: 10px 12px; border-top: 1px solid #3d3f5a;
+      display: flex; flex-direction: column; gap: 8px;
+      flex-shrink: 0;
+      /* sube con el teclado en iOS */
+      padding-bottom: max(10px, env(safe-area-inset-bottom));
+    }
+    .chat-row { display: flex; gap: 8px; align-items: flex-end; }
+    #chat-input {
+      flex: 1; background: #1e1f35; border: 1px solid #3d3f5a;
+      border-radius: 14px; color: #e0e0f0; font-size: 16px; /* 16px evita zoom en iOS */
+      padding: 10px 14px; resize: none; outline: none;
+      font-family: inherit; height: 56px; transition: border-color .2s;
+      -webkit-appearance: none; appearance: none;
+    }
+    #chat-input:focus { border-color: #5865f2; }
+    #chat-send {
+      background: #5865f2; border: none; color: white;
+      border-radius: 14px; padding: 0 16px; height: 56px;
+      font-size: 22px; cursor: pointer; transition: background .2s;
+      min-width: 52px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #chat-send:active { background: #4752c4; }
+    #chat-send:disabled { opacity: .4; cursor: not-allowed; }
+    .chat-hint { font-size: 11px; color: #4a4d6a; text-align: center; }
+
+    /* ══ PANEL RÁPIDO ══ */
+    .rapido-body {
+      padding: 14px; display: flex; flex-direction: column; gap: 12px; flex: 1;
+      overflow-y: auto; -webkit-overflow-scrolling: touch;
+    }
+    label {
+      display: block; color: #a0a3c4; font-size: 12px;
+      margin-bottom: 5px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .4px;
+    }
+    textarea.field {
+      width: 100%; background: #1e1f35; border: 1px solid #3d3f5a;
+      border-radius: 12px; color: #e0e0f0; font-size: 16px; /* evita zoom iOS */
+      padding: 10px 14px; resize: none; outline: none;
+      font-family: inherit; height: 80px; transition: border-color .2s;
+      -webkit-appearance: none; appearance: none;
+    }
+    textarea.field:focus { border-color: #5865f2; }
+    #output-en { color: #7effa0; border-color: #2a4a35; background: #1a2a22; }
+    .status { font-size: 12px; color: #6b6e8a; text-align: center; min-height: 16px; }
+    .status.loading { color: #5865f2; }
+    .status.error   { color: #ff6b6b; }
+    .status.ok      { color: #7effa0; }
+    .row-btns { display: flex; gap: 10px; }
+    .row-btns button {
+      flex: 1; padding: 14px; border: none; border-radius: 12px;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+      min-height: 50px;
+      -webkit-tap-highlight-color: transparent;
+      transition: opacity .2s, transform .1s;
+    }
+    .row-btns button:active { transform: scale(.97); }
+    #copiar-btn  { background: #5865f2; color: white; }
+    #limpiar-btn { background: #3d3f5a; color: #a0a3c4; }
+    #copiar-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .copiado { background: #3ba55d !important; }
+
+    /* ══ OVERLAY LUPA ══ */
+    #lupa-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.8);
+      z-index: 10001;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0 12px;
+      padding-bottom: max(24px, env(safe-area-inset-bottom));
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+    }
+    #lupa-overlay.visible {
+      display: flex;
+      animation: fadeIn .2s ease;
+    }
+    @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+
+    .lupa-box {
+      background: #2b2d42;
+      border-radius: 24px;
+      padding: 20px;
+      width: 100%; max-width: 420px;
+      border: 2px solid #57f287;
+      box-shadow: 0 0 30px rgba(87,242,135,0.3);
+      display: flex; flex-direction: column; gap: 14px;
+      animation: slideUp .25s cubic-bezier(.34,1.56,.64,1);
+    }
+    @keyframes slideUp {
+      from { opacity:0; transform: translateY(40px) scale(0.95); }
+      to   { opacity:1; transform: translateY(0)    scale(1); }
+    }
+    .lupa-title {
+      display: flex; align-items: center; gap: 8px;
+      color: #57f287; font-size: 16px; font-weight: 700;
+    }
+    .lupa-title span { font-size: 24px; }
+    .lupa-sub { color: #6b6e8a; font-size: 13px; margin-top: -8px; }
+    #lupa-input {
+      width: 100%; background: #1e1f35;
+      border: 1px solid #3d3f5a; border-radius: 14px;
+      color: #e0e0f0; font-size: 16px; /* evita zoom iOS */
+      padding: 14px; resize: none; outline: none;
+      font-family: inherit; height: 110px;
+      transition: border-color .2s;
+      -webkit-appearance: none; appearance: none;
+    }
+    #lupa-input:focus { border-color: #57f287; }
+    .lupa-btns { display: flex; gap: 10px; }
+    .lupa-btns button {
+      flex: 1; padding: 14px; border: none; border-radius: 14px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+      min-height: 52px;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform .1s;
+    }
+    .lupa-btns button:active { transform: scale(.96); }
+    #lupa-ok     { background: #57f287; color: #1a2a22; }
+    #lupa-cancel { background: #3d3f5a; color: #a0a3c4; }
+
+    /* ── Spinner ── */
+    .spinner {
+      display: inline-block; width: 12px; height: 12px;
+      border: 2px solid #5865f2; border-top-color: transparent;
+      border-radius: 50%; animation: spin .6s linear infinite;
+      vertical-align: middle; margin-right: 4px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+
+<!-- ══ PANTALLA INICIO ══ -->
+<div id="inicio">
+  <h1>🌐 Traductor Discord</h1>
+  <p>Activa la burbuja flotante.<br>
+     <strong style="color:#7effa0">Toca</strong> para abrir el chat.<br>
+     <strong style="color:#57f287">Mantén presionado</strong> para traducir un mensaje recibido.</p>
+  <button id="activar-btn">💬 Activar burbuja</button>
+</div>
+
+<!-- ══ CHAT HEAD ══ -->
+<div id="chat-head" class="pulse">
+  <img src="Logotipo.jpeg" alt="Traductor" />
+  <span class="lupa-icon">🔍</span>
+</div>
+
+<!-- ══ PANEL ══ -->
+<div id="burbuja">
+  <div class="header">
+    <div class="header-left">
+      <img src="Logotipo.jpeg" alt="" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0;">
+      <div>
+        <div class="header-title">Traductor Universal</div>
+        <div class="header-hint">Mantén la burbuja para traducir mensajes</div>
+      </div>
+    </div>
+    <div class="header-btns">
+      <button id="cerrar-btn" title="Minimizar">⬇</button>
+    </div>
+  </div>
+
+  <!-- Selector de idioma destino -->
+  <div class="lang-bar">
+    <span class="lang-label">Idioma recibido:</span>
+    <select id="lang-select">
+      <option value="auto">🌐 Detectar automático</option>
+      <option value="English">🇺🇸 Inglés</option>
+      <option value="Russian">🇷🇺 Ruso</option>
+      <option value="Portuguese">🇧🇷 Portugués</option>
+      <option value="French">🇫🇷 Francés</option>
+      <option value="German">🇩🇪 Alemán</option>
+      <option value="Italian">🇮🇹 Italiano</option>
+      <option value="Japanese">🇯🇵 Japonés</option>
+      <option value="Korean">🇰🇷 Coreano</option>
+      <option value="Chinese">🇨🇳 Chino</option>
+      <option value="Arabic">🇸🇦 Árabe</option>
+    </select>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="chat">💬 Chat</div>
+    <div class="tab" data-tab="rapido">⚡ Rápido</div>
+  </div>
+
+  <!-- Panel Chat -->
+  <div class="panel active" id="panel-chat">
+    <div id="chat-messages">
+      <div class="chat-empty" id="chat-empty">
+        <div class="icon">💬</div>
+        <div>
+          <strong style="color:#57f287">Mantén presionada la burbuja</strong> para pegar y traducir un mensaje recibido.<br><br>
+          O escribe tu respuesta abajo en español.
+        </div>
+      </div>
+    </div>
+    <div class="chat-input-area">
+      <div class="chat-row">
+        <textarea id="chat-input" placeholder="Escribe tu respuesta en español..."></textarea>
+        <button id="chat-send" disabled>➤</button>
+      </div>
+      <div class="chat-hint">Tu respuesta se traduce al inglés automáticamente</div>
+    </div>
+  </div>
+
+  <!-- Panel Rápido -->
+  <div class="panel" id="panel-rapido">
+    <div class="rapido-body">
+      <div>
+        <label for="input-es">Escribe en español</label>
+        <textarea class="field" id="input-es" placeholder="Hola, ¿cómo estás?"></textarea>
+      </div>
+      <div>
+        <label for="output-en">Traducción al inglés</label>
+        <textarea class="field" id="output-en" placeholder="La traducción aparecerá aquí..." readonly></textarea>
+      </div>
+      <div class="status" id="rapido-status"></div>
+      <div class="row-btns">
+        <button id="copiar-btn" disabled>📋 Copiar</button>
+        <button id="limpiar-btn">🗑 Limpiar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ OVERLAY LUPA ══ -->
+<div id="lupa-overlay">
+  <div class="lupa-box">
+    <div class="lupa-title"><span>🔍</span> Traducir mensaje recibido</div>
+    <div class="lupa-sub">Pega el mensaje en inglés que te enviaron</div>
+    <textarea id="lupa-input" placeholder="Pega aquí el mensaje en inglés..."></textarea>
+    <div class="lupa-btns">
+      <button id="lupa-cancel">Cancelar</button>
+      <button id="lupa-ok">Traducir al chat →</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const GROQ_API_KEY = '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';
+  const GROQ_MODEL   = 'llama3-8b-8192';
+
+  // ── Elementos ──
+  const inicio       = document.getElementById('inicio');
+  const chatHead     = document.getElementById('chat-head');
+  const burbuja      = document.getElementById('burbuja');
+  const cerrarBtn    = document.getElementById('cerrar-btn');
+  const activarBtn   = document.getElementById('activar-btn');
+  const lupaOverlay  = document.getElementById('lupa-overlay');
+  const lupaInput    = document.getElementById('lupa-input');
+  const lupaOk       = document.getElementById('lupa-ok');
+  const lupaCancel   = document.getElementById('lupa-cancel');
+  const chatMessages = document.getElementById('chat-messages');
+  const chatEmpty    = document.getElementById('chat-empty');
+  const chatInput    = document.getElementById('chat-input');
+  const chatSend     = document.getElementById('chat-send');
+
+  // ── Estado ──
+  let panelAbierto = false;
+  let isDragging   = false;
+  let longPressTimer = null;
+  const LONG_PRESS_MS = 500;
+
+  // ══ ACTIVAR ══
+  activarBtn.addEventListener('click', () => {
+    inicio.style.display = 'none';
+    chatHead.style.display = 'flex';
+    abrirPanel();
+    resetAutoHide();
+  });
+
+  // ══ PANEL: abrir / cerrar ══
+  function abrirPanel() {
+    panelAbierto = true;
+    burbuja.classList.remove('closing');
+    burbuja.classList.add('visible');
+    chatHead.classList.remove('pulse');
+    sincronizarPanelConHead();
+    resetAutoHide();
+  }
+
+  function cerrarPanel() {
+    panelAbierto = false;
+    burbuja.classList.add('closing');
+    burbuja.addEventListener('animationend', () => {
+      burbuja.classList.remove('visible', 'closing');
+    }, { once: true });
+    chatHead.classList.add('pulse');
+    resetAutoHide();
+  }
+
+  function sincronizarPanelConHead() {
+    const safeBottom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sab') || '0');
+    const r = parseInt(chatHead.style.right  || (20 + safeBottom)) ;
+    const b = parseInt(chatHead.style.bottom || (24 + safeBottom));
+    burbuja.style.right  = r + 'px';
+    burbuja.style.bottom = (b + 74) + 'px';
+  }
+
+  cerrarBtn.addEventListener('click', cerrarPanel);
+
+  // ══ AUTO-HIDE: se esconde como pestaña tras 3s sin tocar ══
+  let autoHideTimer = null;
+
+  function resetAutoHide() {
+    clearTimeout(autoHideTimer);
+    // Si estaba como pestaña, restaurar
+    if (chatHead.classList.contains('hidden-tab')) {
+      chatHead.classList.remove('hidden-tab');
+    }
+    // Solo iniciar auto-hide si el panel está cerrado
+    if (!panelAbierto) {
+      autoHideTimer = setTimeout(() => {
+        if (!panelAbierto && !isDragging) {
+          chatHead.classList.add('hidden-tab');
+        }
+      }, 3000);
+    }
+  }
+
+  // Tocar la pestaña la restaura y abre el panel
+  chatHead.addEventListener('pointerdown', () => {
+    if (chatHead.classList.contains('hidden-tab')) {
+      chatHead.classList.remove('hidden-tab');
+      resetAutoHide();
+    }
+  }, { capture: true });
+
+  // ══ CHAT HEAD: toque corto vs largo ══
+  chatHead.addEventListener('pointerdown', e => {
+    isDragging = false;
+    startDrag(e);
+
+    // Iniciar temporizador de pulsación larga
+    longPressTimer = setTimeout(() => {
+      if (!isDragging) activarLupa();
+    }, LONG_PRESS_MS);
+  });
+
+  chatHead.addEventListener('pointerup', e => {
+    clearTimeout(longPressTimer);
+    setTimeout(() => {
+      if (!isDragging) {
+        // Toque corto: toggle panel
+        panelAbierto ? cerrarPanel() : abrirPanel();
+      }
+      isDragging = false;
+    }, 10);
+    resetAutoHide();
+  });
+
+  chatHead.addEventListener('pointercancel', () => {
+    clearTimeout(longPressTimer);
+    isDragging = false;
+  });
+
+  // Evitar menú contextual en móvil
+  chatHead.addEventListener('contextmenu', e => e.preventDefault());
+</script>
+
+<script>
+  // ══ DRAG ══
+  let dragStartX, dragStartY, headStartRight, headStartBottom;
+
+  function startDrag(e) {
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    headStartRight  = parseInt(chatHead.style.right  || '20');
+    headStartBottom = parseInt(chatHead.style.bottom || '24');
+    chatHead.setPointerCapture(e.pointerId);
+  }
+
+  chatHead.addEventListener('pointermove', e => {
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+      isDragging = true;
+      clearTimeout(longPressTimer);
+    }
+    if (!isDragging) return;
+
+    const newRight  = Math.max(0, Math.min(window.innerWidth  - 64, headStartRight  - dx));
+    const newBottom = Math.max(0, Math.min(window.innerHeight - 64, headStartBottom - dy));
+    chatHead.style.right  = newRight  + 'px';
+    chatHead.style.bottom = newBottom + 'px';
+
+    if (panelAbierto) sincronizarPanelConHead();
+    resetAutoHide();
+  });
+
+  // ══ LUPA ══
+  function activarLupa() {
+    if (navigator.vibrate) navigator.vibrate(60);
+    chatHead.classList.add('lupa-mode');
+    chatHead.classList.remove('pulse');
+    lupaInput.value = '';
+    lupaOverlay.classList.add('visible');
+    setTimeout(() => lupaInput.focus(), 150);
+  }
+
+  function desactivarLupa() {
+    chatHead.classList.remove('lupa-mode');
+    if (!panelAbierto) chatHead.classList.add('pulse');
+    lupaOverlay.classList.remove('visible');
+  }
+
+  lupaCancel.addEventListener('click', desactivarLupa);
+  lupaOverlay.addEventListener('click', e => {
+    if (e.target === lupaOverlay) desactivarLupa();
+  });
+
+  lupaOk.addEventListener('click', async () => {
+    const texto = lupaInput.value.trim();
+    if (!texto) return;
+
+    desactivarLupa();
+
+    // Asegurarse de que el panel esté abierto en el tab Chat
+    if (!panelAbierto) abrirPanel();
+    activarTab('chat');
+
+    // Detectar idioma origen según selección
+    const langSelect = document.getElementById('lang-select');
+    const langOrigen = langSelect.value;
+    const langLabel  = langSelect.options[langSelect.selectedIndex].text;
+
+    const sysPrompt = langOrigen === 'auto'
+      ? 'You are a translator. Detect the language of the following text and translate it to Spanish. Reply ONLY with the Spanish translation, no explanations, no quotes.'
+      : `You are a translator. Translate the following ${langOrigen} text to Spanish. Reply ONLY with the Spanish translation, no explanations, no quotes.`;
+
+    const ph = addMsgLoading('recibido', `🟢 Ellos dijeron (${langOrigen === 'auto' ? '??' : langLabel.split(' ')[1]}→ES)`);
+    try {
+      const r = await traducir(texto, sysPrompt);
+      finalizarMsg(ph, `🟢 Ellos dijeron (→ES)`, r, false);
+    } catch {
+      ph.innerHTML = `<div class="msg-label">🟢 Ellos dijeron</div><div class="msg-body" style="color:#ff6b6b">Error al traducir</div>`;
+    }
+  });
+
+  // ══ TABS ══
+  function activarTab(nombre) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === nombre));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + nombre));
+  }
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => activarTab(tab.dataset.tab));
+  });
+
+  // ══ API GROQ ══
+  async function traducir(texto, sistemaPrompt) {
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        messages: [
+          { role: 'system', content: sistemaPrompt },
+          { role: 'user',   content: texto }
+        ],
+        temperature: 0.3, max_tokens: 600
+      })
+    });
+    if (!res.ok) throw new Error(`API ${res.status}`);
+    const data = await res.json();
+    return data.choices[0].message.content.trim();
+  }
+
+  // ══ HELPERS MENSAJES ══
+  function escHtml(t) {
+    return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+  }
+
+  function addMsgLoading(tipo, labelText) {
+    chatEmpty.style.display = 'none';
+    const div = document.createElement('div');
+    div.className = `msg ${tipo}`;
+    div.innerHTML = `<div class="msg-label">${labelText}</div><div class="msg-body"><span class="spinner"></span> Traduciendo...</div>`;
+    chatMessages.appendChild(div);
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    return div;
+  }
+
+  function finalizarMsg(div, labelText, texto, showCopy) {
+    div.innerHTML = `<div class="msg-label">${labelText}</div><div class="msg-body">${escHtml(texto)}</div>`;
+    if (showCopy) {
+      const btn = document.createElement('button');
+      btn.className = 'msg-copy';
+      btn.textContent = '📋 Copiar para Discord';
+      btn.addEventListener('click', () => {
+        navigator.clipboard.writeText(texto).catch(() => {});
+        btn.textContent = '✓ Copiado';
+        setTimeout(() => { btn.textContent = '📋 Copiar para Discord'; }, 2000);
+      });
+      div.appendChild(btn);
+    }
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+  }
+
+  // ══ CHAT: enviar respuesta ══
+  chatInput.addEventListener('input', () => { chatSend.disabled = !chatInput.value.trim(); });
+  chatSend.addEventListener('click', enviarRespuesta);
+  chatInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviarRespuesta(); }
+  });
+
+  async function enviarRespuesta() {
+    const texto = chatInput.value.trim();
+    if (!texto) return;
+    chatInput.value = '';
+    chatSend.disabled = true;
+
+    // Idioma destino = el idioma que seleccionó el usuario
+    const langSelect = document.getElementById('lang-select');
+    const langDestino = langSelect.value === 'auto' ? 'English' : langSelect.value;
+    const langLabel   = langSelect.value === 'auto' ? 'EN' : langSelect.options[langSelect.selectedIndex].text.split(' ')[1];
+
+    const ph = addMsgLoading('enviado', `🔵 Tú dijiste (ES→${langLabel})`);
+    try {
+      const r = await traducir(texto,
+        `You are a translator. Translate the following Spanish text to ${langDestino}. Reply ONLY with the translation, no explanations, no quotes.`);
+      finalizarMsg(ph, `🔵 Tú dijiste (ES→${langLabel})`, r, true);
+    } catch {
+      ph.innerHTML = `<div class="msg-label">🔵 Tú dijiste</div><div class="msg-body" style="color:#ff6b6b">Error al traducir</div>`;
+    }
+  }
+
+  // ══ PANEL RÁPIDO ══
+  const inputEs      = document.getElementById('input-es');
+  const outputEn     = document.getElementById('output-en');
+  const rapidoStatus = document.getElementById('rapido-status');
+  const copiarBtn    = document.getElementById('copiar-btn');
+  const limpiarBtn   = document.getElementById('limpiar-btn');
+  let debounce = null;
+
+  inputEs.addEventListener('input', () => {
+    clearTimeout(debounce);
+    const t = inputEs.value.trim();
+    if (!t) { outputEn.value=''; rapidoStatus.textContent=''; rapidoStatus.className='status'; copiarBtn.disabled=true; return; }
+    rapidoStatus.innerHTML = '<span class="spinner"></span> Traduciendo...';
+    rapidoStatus.className = 'status loading';
+    debounce = setTimeout(async () => {
+      try {
+        const r = await traducir(t, 'You are a translator. Translate the following Spanish text to English. Reply ONLY with the translation, no explanations.');
+        outputEn.value = r; copiarBtn.disabled = false;
+        rapidoStatus.textContent = '✓ Traducido'; rapidoStatus.className = 'status ok';
+      } catch {
+        rapidoStatus.textContent = '✗ Error'; rapidoStatus.className = 'status error';
+      }
+    }, 600);
+  });
+
+  copiarBtn.addEventListener('click', async () => {
+    if (!outputEn.value) return;
+    try { await navigator.clipboard.writeText(outputEn.value); } catch { outputEn.select(); document.execCommand('copy'); }
+    copiarBtn.textContent = '✓ Copiado'; copiarBtn.classList.add('copiado');
+    setTimeout(() => { copiarBtn.textContent = '📋 Copiar'; copiarBtn.classList.remove('copiado'); }, 2000);
+  });
+
+  limpiarBtn.addEventListener('click', () => {
+    inputEs.value=''; outputEn.value=''; rapidoStatus.textContent='';
+    rapidoStatus.className='status'; copiarBtn.disabled=true; inputEs.focus();
+  });
+</script>
+</body>
+</html>
